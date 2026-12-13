@@ -32,7 +32,7 @@ import functools
 import pathlib
 import re
 import textwrap
-from typing import Dict, List, Optional, Any, Set, Type, Union, Generator
+from typing import Dict, List, Optional, Any, Set, Tuple, Type, Union, Generator
 
 import jpype
 from jpype._pykeywords import pysafe  # noqa : jpype does not expose a public API for the Java name mangling it applies
@@ -868,16 +868,51 @@ def isAbstract(member: Any) -> bool:
     return member.getModifiers() & Modifier.ABSTRACT > 0
 
 
+def _splitDeclaration(line: str, methodName: str) -> Optional[Tuple[str, List[str]]]:
+    """
+    Split a javadoc declaration line such as ``public Foo bar(Map<A, B> m, int x)`` into the part before the
+    method name (``'public Foo '``) and the top-level arguments (``['Map<A, B> m', 'int x']``).
+    Returns None if the line does not look like a declaration of ``methodName``.
+    """
+    m = re.search(rf'(?<![\w.]){re.escape(methodName)}\s?\(', line)
+    if m is None or not line.endswith(')'):
+        return None
+    prefix = line[:m.start()]
+    inner = line[m.end():-1]
+    args = []
+    depth = 0
+    current = ''
+    for ch in inner:
+        if ch in '<([':
+            depth += 1
+        elif ch in '>)]':
+            depth -= 1
+        elif ch == ',' and depth == 0:
+            args.append(current)
+            current = ''
+            continue
+        current += ch
+    if inner.strip():
+        args.append(current)
+    return prefix, [a.lstrip() for a in args]
+
+
 def splitMethodOverloadJavadoc(signatures: List[JavaFunctionSig], javadoc: str) -> List[str]:
     """ Split Javadoc by overload signature. The returned list has the same indices as the `signatures` list."""
     IDENTIFIER_REGEX = r'[a-zA-Z0-9_?]+'
-    TYPE_REGEX = r'[a-zA-Z0-9_?.,:`~\s]+(<[a-zA-Z0-9_?.,:~\s<>\[\]/=-]+>)?`?(\[\])*\s?'
+    TYPE_REGEX = r'[a-zA-Z0-9_?.,:`~\s]+(<[a-zA-Z0-9_?.,:`~\s<>\[\]/=-]+>)?`?(\[\])*\s?'
     GENERIC_ARG_REGEX = rf'[a-zA-Z0-9_?]+( (super {TYPE_REGEX})| (extends {TYPE_REGEX}))?'
     ARG_SEPARATOR = r',\s?'
-    signatureRegexList = []
+    # A single argument, e.g. "int[] arrayArg". Arguments are matched one by one (after splitting the declaration
+    # at top-level commas) rather than with one regex for the whole argument list: TYPE_REGEX also matches commas
+    # and whitespace, so a single regex over N arguments backtracks exponentially in N (Orekit methods with
+    # 10+ arguments would effectively hang stub generation).
+    argRegex = re.compile(TYPE_REGEX + ' ' + IDENTIFIER_REGEX)
+    prefixRegexList = []
+    signatureArgCounts = []
 
     for signature in signatures:
-        # Create a regex that matches signature
+        # Create a regex that matches the part of the signature before the method name
         # (we unescape html escapes &lt; &gt; &nbsp; to <, >, " " to make the regex easier to read
         # The start of the signature: modifiers (access, default, abstract, etc.)
         signatureRegex = r'(default\s)?(public|protected|private)?\s?'
@@ -893,20 +928,15 @@ def splitMethodOverloadJavadoc(signatures: List[JavaFunctionSig], javadoc: str) 
 
         # Next is the return type of the method, which is extremely hard to unify exactly due to html links,
         # typing.Union sometimes being used, etc. so make it match any type
-        signatureRegex += TYPE_REGEX
-
-        # Next is the signature name
-        signatureRegex += r'\s?' + signature.name
+        signatureRegex += TYPE_REGEX + r'\s?'
+        prefixRegexList.append(re.compile(signatureRegex))
 
         # Skip the self argument
         args = signature.args
         if len(args) > 0 and args[0].argType is None:
             args = args[1:]
+        signatureArgCounts.append(len(args))
 
-        # Create a regex that matches (int arg, SomeClass arg2, int[] arrayArg)
-        # (where the number of arguments is fixed to the number in the signature
-        signatureRegex += r'\s?\(' + ARG_SEPARATOR.join([TYPE_REGEX + ' ' + IDENTIFIER_REGEX] * len(args)) + r'\)'
-        signatureRegexList.append(re.compile(signatureRegex))
     javadocLines = javadoc.split('\n')
     line = 0
     signatureIndex = None
@@ -914,9 +944,15 @@ def splitMethodOverloadJavadoc(signatures: List[JavaFunctionSig], javadoc: str) 
 
     while line < len(javadocLines):
         javadocLine = javadocLines[line]
-        for i, regex in enumerate(signatureRegexList):
-            # check if the current line matches the signature for any overloads
-            match = re.fullmatch(regex, javadocLine)
+        declaration = _splitDeclaration(javadocLine, signatures[0].name) if signatures else None
+        for i, prefixRegex in enumerate(prefixRegexList):
+            # check if the current line matches the signature for any overloads:
+            # same number of arguments, matching modifiers/return type, and well-formed arguments
+            match = None
+            if declaration is not None and len(declaration[1]) == signatureArgCounts[i]:
+                prefix, declArgs = declaration
+                if prefixRegex.fullmatch(prefix) and all(argRegex.fullmatch(a) for a in declArgs):
+                    match = True
             if match is not None:
                 # it matches, so skip to next line and set the signature
                 # the javadoc is for to i
