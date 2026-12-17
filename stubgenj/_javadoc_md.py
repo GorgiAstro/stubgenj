@@ -213,7 +213,7 @@ class MemberDoc:
 
 class JavadocPage:
     """
-    The Javadoc page of one class, converted to Markdown.
+    The Javadoc page of one class, converted to Markdown. The summary page of a package only has a description.
 
     Members are keyed by the id the javadoc tool gives them: ``name(erased.Type,other.Type[])``, with ``<init>`` as the
     name of constructors.
@@ -228,7 +228,7 @@ class JavadocPage:
         self.members = {}  # type: Dict[str, MemberDoc]
 
         soup = BeautifulSoup(html, 'lxml')
-        description = soup.select_one('section.class-description')
+        description = soup.select_one('section.class-description, section.package-description')
         if description is not None:
             self.description = self._doc(description)
         for kindSection in soup.select("section.details section[id$='-detail']"):
@@ -345,6 +345,11 @@ class MarkdownJavadoc:
         if name not in self._pages:
             self._pages[name] = self._load(javaClass, name)
         return self._pages[name]
+
+    def packageDescription(self, packageName: str, javaClass: Any) -> str:
+        """ Description of a package, found with the class loader of one of its classes. '' if there is none. """
+        page = self._load(javaClass, packageName + '.package-summary')
+        return page.description if page is not None else ''
 
     def _load(self, javaClass: Any, name: str) -> Optional[JavadocPage]:
         loader = javaClass.getClassLoader()

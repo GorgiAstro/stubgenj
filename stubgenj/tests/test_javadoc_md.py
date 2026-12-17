@@ -140,17 +140,29 @@ Since:
     assert many.doc == 'Deprecated:\n    use the other one\n\nShift by many.'
 
 
+PACKAGE_PAGE = b'''<html><body><main role="main">
+<section class="package-description" id="package-description">
+<div class="block">Dates and <a href="Date.html"><code>instants</code></a>.
+ <img src="doc-files/diagram.png" alt="class diagram"></div>
+</section></main></body></html>'''
+
+
 class _Stream:
+    def __init__(self, content):
+        self._content = content
+
     def readAllBytes(self):
-        return PAGE
+        return self._content
 
     def close(self):
         pass
 
 
 class _Loader:
+    PAGES = {'org/demo/time/Date.html': PAGE, 'org/demo/time/package-summary.html': PACKAGE_PAGE}
+
     def getResourceAsStream(self, path):
-        return _Stream() if path == 'org/demo/time/Date.html' else None
+        return _Stream(self.PAGES[path]) if path in self.PAGES else None
 
 
 class _Class:
@@ -236,3 +248,12 @@ def test_member_lookup_from_reflection():
 
     unknown = _Executable('missing', date, [])
     assert javadoc.member(date, unknown, False) is None
+
+
+def test_package_description():
+    javadoc = MarkdownJavadoc(URLS)
+    date = _Class('org.demo.time.Date', loader=_Loader())
+    assert javadoc.packageDescription('org.demo.time', date) == (
+        'Dates and [`instants`](https://demo.org/apidocs/org/demo/time/Date.html). '
+        '![class diagram](https://demo.org/apidocs/org/demo/time/doc-files/diagram.png)')
+    assert javadoc.packageDescription('org.demo.other', date) == ''

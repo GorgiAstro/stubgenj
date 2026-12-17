@@ -59,6 +59,7 @@ found on the classpath (the `-javadoc.jar` artifacts) to Markdown itself:
 - every overload gets its own docstring and its real parameter names, found by its exact Java signature;
 - `Parameters:`, `Returns:` and `Raises:` sections follow the Google docstring style;
 - code samples are kept as fenced code blocks;
+- the description of each package becomes the docstring of its module;
 - links are kept as Markdown links for the packages whose Javadoc URL is given with `--javadoc-url PREFIX=URL`
   (`javadocUrls={'org.orekit': 'https://www.orekit.org/site-orekit-14.0/apidocs/'}`); other links keep only their text.
 

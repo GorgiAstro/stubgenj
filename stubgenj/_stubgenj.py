@@ -291,6 +291,7 @@ def generateStubsForJavaPackage(package: jpype.JPackage, outputFile: str, subpac
     """ Generate stubs for a single Java package, represented as a python package with a single __init__ module. """
     pkgName = package.__name__
     javaClasses = sorted(packageClasses(package), key=lambda pkg: pkg.__name__)
+    anyClassOfPackage = javaClasses[0] if javaClasses else None  # the list is emptied as stubs are generated
     log.info(f'Generating stubs for {pkgName} ({len(javaClasses)} classes, {len(subpackages)} subpackages)')
 
     importOutput = []  # type: List[str]
@@ -362,6 +363,12 @@ def generateStubsForJavaPackage(package: jpype.JPackage, outputFile: str, subpac
         provideCustomizerStubs(customizersUsed, importOutput, outputFile)
 
     output = []
+
+    if markdownJavadoc is not None and anyClassOfPackage is not None:
+        # the description of the package is the docstring of the module
+        from ._javadoc_md import docstringSafe
+        description = markdownJavadoc.packageDescription(pkgName, anyClassOfPackage.class_)
+        output.extend(toDocstringLines(docstringSafe(description), indent=False))
 
     for line in sorted(set(importOutput)):
         output.append(line)
