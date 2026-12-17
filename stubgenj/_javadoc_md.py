@@ -39,10 +39,11 @@ def escape(text: str) -> str:
     """
     Escape the characters of plain text that Markdown would interpret.
 
-    >>> escape('a List<T> of FIFTIES_EPOCH and *stars*')
-    'a List\\\\<T> of FIFTIES_EPOCH and \\\\*stars\\\\*'
+    >>> escape('a List<T> of FIFTIES_EPOCH, *stars* and m[i]')
+    'a List\\\\<T> of FIFTIES_EPOCH, \\\\*stars\\\\* and m\\\\[i\\\\]'
     """
-    text = re.sub(r'([\\`*<])', r'\\\1', text)
+    # brackets too: "a[i][0]" must not be read as a link reference
+    text = re.sub(r'([\\`*<\[\]])', r'\\\1', text)
     # an underscore inside a word is not an emphasis marker
     return re.sub(r'(?<![A-Za-z0-9])_|_(?![A-Za-z0-9])', r'\\_', text)
 
